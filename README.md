@@ -114,6 +114,8 @@ cd terraform && terraform apply -target=google_project_service.discoveryengine -
 
 Artifact Registry 的清理規則（保留最近 5 個版本，其餘滿 7 天刪除）也只能這樣套用：`terraform apply -target=google_artifact_registry_repository.images`。
 
+正式環境的 Redis 是 Upstash 免費方案，閒置數週會被封存。`.github/workflows/redis-keepalive.yml` 每 3 天對它送一次 `PING`（`/health` 不碰 Redis，打它不算流量），需要 repo secret `REDIS_URL`（與 Secret Manager 同值）：`gh secret set REDIS_URL`。執行失敗代表連不上資料庫，請到 Upstash console 確認。
+
 發布流程與每版紀錄見 [docs/deployment/releases.md](docs/deployment/releases.md)。其他環境變數與預設值見 `.env.example`。
 
 ## 授權

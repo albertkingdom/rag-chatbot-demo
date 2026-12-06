@@ -1,0 +1,56 @@
+name: Redis keepalive
+
+# Upstash archives free-tier databases that receive no traffic for a few
+# weeks. The production Redis (semantic cache, chat history, session tokens)
+# would then be removed, so this sends it a PING every few days. /health does
+# not touch Redis, so pinging the Cloud Run service would not count.
+#
+# Requires the repository secret REDIS_URL (same value as in Secret Manager).
+# A failed run means the database is unreachable: check the Upstash console.
+on:
+  schedule:
+    - cron: "17 3 */3 * *" # every 3 days, 03:17 UTC
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: redis-keepalive
+  cancel-in-progress: false
+
+jobs:
+  ping:
+    name: Ping Upstash Redis
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.13"
+
+      - name: Install redis client
+        run: pip install --quiet "redis>=5"
+
+      - name: PING
+        env:
+          REDIS_URL: ${{ secrets.REDIS_URL }}
+        run: |
+          if [ -z "$REDIS_URL" ]; then
+            echo "::error::Repository secret REDIS_URL is not set"
+            exit 1
+          fi
+          python - <<'PY'
+          import os
+          import redis
+
+          conn = redis.Redis.from_url(
+              os.environ["REDIS_URL"],
+              socket_connect_timeout=10,
+              socket_timeout=10,
+          )
+          if not conn.ping():
+              raise SystemExit("PING did not return PONG")
+          print("PONG")
+          PY
