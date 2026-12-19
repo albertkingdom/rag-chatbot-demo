@@ -3,6 +3,9 @@
 Collection and scoring are patched; no LLM, index or network.
 """
 
+import json
+from types import SimpleNamespace
+
 import pytest
 
 from tests import evaluate_rag as ev
@@ -21,7 +24,7 @@ def env(monkeypatch, tmp_path):
 
     def fake_score(samples):
         scored.append(samples)
-        return {name: 1.0 for name in ev.METRIC_NAMES}
+        return SimpleNamespace(scores=[dict.fromkeys(ev.METRIC_NAMES, 1.0) for _ in samples], traces=[])
 
     monkeypatch.setattr(ev, "score_with_ragas", fake_score)
     return monkeypatch, report, scored
@@ -77,3 +80,59 @@ def test_collect_samples_records_rerank_error(monkeypatch):
     monkeypatch.setattr(rag_pipeline, "get_generation_chain", lambda: Generation())
     [first, _] = asyncio.run(ev.collect_samples(CASES))
     assert first["rerank_error"] == "error"
+
+
+def test_report_keeps_order_and_same_run_verdicts(env):
+    monkeypatch, report, _ = env
+    rows = samples(None, None)
+    rows[1].update(question="q1", answer="different answer")
+    install(monkeypatch, rows)
+    statements = [
+        {"statement": "first", "verdict": 1, "reason": "in context"},
+        {"statement": "second", "verdict": 0, "reason": "missing"},
+    ]
+    trace = {"faithfulness": {"nli": {"output": {"statements": statements}}}}
+    scores = [dict.fromkeys(ev.METRIC_NAMES, 1.0) for _ in rows]
+    scores[1]["faithfulness"] = 0.5
+    result = SimpleNamespace(scores=scores, traces=[{}, trace])
+    monkeypatch.setattr(ev, "score_with_ragas", lambda _: result)
+    monkeypatch.setattr(ev, "load_thresholds", lambda: dict.fromkeys(ev.METRIC_NAMES, 0.7))
+
+    assert ev.main() == 0
+    data = json.loads(report.read_text())
+    assert data["metrics"]["faithfulness"] == 0.75
+    assert data["cases"][0]["faithfulness_statements"] is None
+    assert data["cases"][1] == {
+        **rows[1], "metrics": scores[1], "faithfulness_statements": statements,
+    }
+
+
+@pytest.mark.parametrize("error", ["short", "missing", "nan"])
+def test_incomplete_result_does_not_replace_report(env, error):
+    monkeypatch, report, _ = env
+    install(monkeypatch, samples(None, None))
+    scores = [dict.fromkeys(ev.METRIC_NAMES, 1.0) for _ in CASES]
+    if error == "short":
+        scores.pop()
+    elif error == "missing":
+        del scores[0]["faithfulness"]
+    else:
+        scores[0]["faithfulness"] = float("nan")
+    monkeypatch.setattr(ev, "score_with_ragas", lambda _: SimpleNamespace(scores=scores, traces=[]))
+    report.write_text("original")
+    assert ev.main() == 1
+    assert report.read_text() == "original"
+
+
+def test_only_judge_statements_are_exported():
+    from pydantic import BaseModel
+
+    class NLIStatementOutput(BaseModel):
+        statements: list[dict]
+
+    statement = {"statement": "x", "verdict": 0, "reason": "not found"}
+    trace = {"faithfulness": {
+        "generator": {"output": {"statements": ["x"]}},
+        "nli": {"input": "discard", "output": NLIStatementOutput(statements=[statement])},
+    }}
+    assert ev.faithfulness_statements(trace) == [statement]

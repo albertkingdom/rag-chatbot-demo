@@ -14,6 +14,13 @@ variable "image_tag" {
   type        = string
 }
 
+variable "openrouter_model" {
+  description = "Shared OpenRouter model ID for web and sync. Leave blank to use the application default."
+  type        = string
+  default     = ""
+  nullable    = false
+}
+
 variable "github_repository" {
   description = "GitHub repo allowed to authenticate via WIF, in 'owner/repo' form."
   type        = string

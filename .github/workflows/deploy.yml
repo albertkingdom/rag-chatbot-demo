@@ -57,6 +57,8 @@ jobs:
       # access to those plus actAs on the runtime SA (see design.md).
       - name: Terraform init & apply (Cloud Run app layer only)
         working-directory: terraform
+        env:
+          TF_VAR_openrouter_model: ${{ vars.OPENROUTER_MODEL }}
         run: |
           terraform init -backend-config="bucket=${{ secrets.TF_STATE_BUCKET }}"
           terraform apply -auto-approve \

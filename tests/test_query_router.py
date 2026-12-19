@@ -407,6 +407,8 @@ class TestLlmRoutingPrompt:
             assert feature in prompt, feature
         assert "沒有指明其他產品" in prompt
         assert "資安概念" in prompt
+        assert "通用資料處理" in prompt
+        assert "系統內的填報、匯入或審核" in prompt
 
 
 # ---------------------------------------------------------------------------

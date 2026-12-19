@@ -46,7 +46,13 @@ def test_sample_manual_covers_every_topic(entries):
 def test_eval_ground_truths_come_from_sample_manual(entries):
     answers = {e["answer"] for e in entries}
     cases = json.loads(EVAL_DATA.read_text(encoding="utf-8"))
-    assert len(cases) == 12
+    assert len(cases) == 50
+    assert len({case["question"].strip() for case in cases}) == 50
+    assert len({case["ground_truth"] for case in cases}) == 50
+    # The bundled manual groups its five topics into consecutive blocks of 12.
+    for start in range(0, 60, 12):
+        topic = {entry["answer"] for entry in entries[start:start + 12]}
+        assert sum(case["ground_truth"] in topic for case in cases) == 10
     for case in cases:
         assert case["ground_truth"] in answers, case["question"]
 

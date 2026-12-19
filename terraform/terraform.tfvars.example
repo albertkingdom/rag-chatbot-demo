@@ -3,3 +3,4 @@ project_id        = "your-gcp-project-id"
 region            = "asia-east1"
 image_tag         = "latest"
 github_repository = "your-org/your-repo"
+openrouter_model  = "" # Optional. Use the application default when empty.

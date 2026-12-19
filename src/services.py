@@ -96,7 +96,7 @@ def _build_llm():
     if not openrouter_api_key:
         raise ValueError("OPENROUTER_API_KEY not configured")
     return ChatOpenAI(
-        model="google/gemini-2.5-flash",
+        model=os.environ.get("OPENROUTER_MODEL", "").strip() or "google/gemini-3.1-flash-lite",
         temperature=0,
         streaming=True,
         openai_api_key=openrouter_api_key,

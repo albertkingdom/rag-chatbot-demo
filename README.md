@@ -19,7 +19,7 @@
 - **Typed NDJSON 串流**：分開傳送狀態、回答、來源與耗時。
 - **背景知識庫同步**：上傳 PDF / XLSX / CSV，由背景任務增量同步向量庫與 BM25 索引，介面可查詢工作狀態。
 - **範例知識庫**：附自製的虛構操作手冊，可直接上傳建立知識庫；同步與 RAGAS 評估使用獨立的 demo index。
-- **可觀測性與評估**：LangSmith 追蹤各階段、MongoDB 保存對話紀錄、RAGAS 離線評估（faithfulness 0.98、answer relevancy 0.96、context precision 1.0、context recall 1.0；題庫 12 題，僅供參考）。
+- **可觀測性與評估**：LangSmith 追蹤各階段、MongoDB 保存對話紀錄、RAGAS 離線評估涵蓋 50 題，支援逐題檢視回答、檢索段落與忠實度判定（歷史基準 faithfulness 0.98、answer relevancy 0.96、context precision 1.0、context recall 1.0；歷史題庫 12 題，僅供參考）。
 - **本機 SLO 監控**：Prometheus＋Grafana 量測可用性、首段回答與完整回應延遲、低信心比例與重排降級率，可用性 burn rate 告警以 promtool 測試（只在本機 docker-compose，設計見 [docs/sli-slo.md](docs/sli-slo.md)）。
 - **手機優先 React 介面**：登入、串流聊天、來源展開、文件上傳與深色模式。
 
@@ -31,7 +31,7 @@ flowchart LR
     Web --> Redis[(Redis<br/>快取 · 對話 · 佇列)]
     Web --> Mongo[(MongoDB<br/>對話紀錄)]
     Web --> Pinecone[(Pinecone)]
-    Web --> LLM[Gemini 2.5 Flash<br/>via OpenRouter]
+    Web --> LLM[Gemini 3.1 Flash Lite<br/>via OpenRouter]
     Web --> Rerank[Vertex AI Ranking]
     Web --> Emb[OpenAI Embeddings]
     Web --> Job[RQ worker / Cloud Run Job]
@@ -56,6 +56,7 @@ flowchart LR
    PINECONE_API_KEY="your_pinecone_api_key_here"
    GCP_PROJECT_ID="your_gcp_project_id"            # 重排用 Vertex AI Ranking 的專案
    OPENROUTER_API_KEY="your_openrouter_api_key_here"
+   OPENROUTER_MODEL=google/gemini-3.1-flash-lite
 
    APP_API_KEY="a_long_random_string_you_choose"   # 共用登入金鑰，用於 /login 及 X-API-Key
    AUTH_ENABLED=true                               # 本機開發/測試可設為 false
@@ -101,6 +102,8 @@ Compose 服務包含 `web`（FastAPI，提供 `/api/v1/*` 與 React 靜態成品
 細節見 [docs/development.md](docs/development.md#使用範圍細節)。
 
 ## 部署
+
+Cloud Run web 和 sync 共用模型。使用 GitHub Actions 部署時，可設定儲存庫變數 `OPENROUTER_MODEL`；直接執行 Terraform 時可設定 `openrouter_model`。未設定或留空時沿用程式預設模型。模型名稱不含金鑰，API key 仍由 Secret Manager 提供。
 
 `release/**` 分支 push 後，GitHub Actions 建置 image，並以 Terraform 更新 Cloud Run web Service 與 sync Job。正式環境使用 `JOB_RUNNER=gcp`，web 與 sync job 共用 GCS 掛載的 `DATA_SOURCE_DIR` / `BM25_INDEX_DIR`；`GCP_PROJECT_ID`、`GCP_REGION`、`SYNC_JOB_NAME` 指定背景 job。正式部署必須設定共用登入 key；HttpOnly session cookie 在 HTTPS 下使用 Secure，變更 API 使用同源 Origin/Referer 驗證。
 

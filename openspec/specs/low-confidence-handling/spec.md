@@ -118,7 +118,7 @@ The system SHALL treat the final kept retrieval as low confidence when grading o
 #### Scenario: Callers that omit the note keep working
 
 - **WHEN** the generation chain is invoked without a low-confidence note, as the direct-answer path and the offline evaluation script do
-- **THEN** the prompt renders successfully, contains no low-confidence instruction, and is textually identical to the prompt rendered before this change
+- **THEN** the prompt renders successfully, contains no low-confidence instruction, and is textually identical to the prompt rendered with an explicitly empty confidence note
 
 ---
 ### Requirement: Low-confidence answers are not cached
