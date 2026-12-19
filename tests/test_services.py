@@ -172,3 +172,24 @@ class TestRedisConn:
         assert call_count == 1
         assert results[0] is results[1] is fake
         services._redis_conn._value = None
+
+
+@pytest.mark.parametrize(
+    ("value", "expected"),
+    [
+        (None, "google/gemini-3.1-flash-lite"),
+        ("", "google/gemini-3.1-flash-lite"),
+        ("   ", "google/gemini-3.1-flash-lite"),
+        (" vendor/model ", "vendor/model"),
+    ],
+)
+def test_openrouter_model_selection(monkeypatch, value, expected):
+    from src import services
+
+    monkeypatch.setenv("OPENROUTER_API_KEY", "test-key")
+    if value is None:
+        monkeypatch.delenv("OPENROUTER_MODEL", raising=False)
+    else:
+        monkeypatch.setenv("OPENROUTER_MODEL", value)
+
+    assert services._build_llm().model_name == expected
