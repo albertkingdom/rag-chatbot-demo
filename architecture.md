@@ -352,9 +352,11 @@ flowchart LR
 | Prompt History | `max_turns` | 3 | `rag_pipeline.py`（`format_history` 預設值） |
 | Embedding | Dimensions / batch | 1536 / 100 docs per call | `build_vector_store.py` |
 | Vector Upsert | Batch Size | 100 vectors | `build_vector_store.py` |
-| LLM | `OPENROUTER_MODEL`（未設定或空白時的預設值） / temperature | `google/gemini-3.1-flash-lite` / 0 | `services.py` |
+| LLM | `OPENROUTER_MODEL`（未設定或空白時的預設值） / temperature | `google/gemini-3.1-flash-lite` / 0 | `services.py`、`terraform/main.tf` |
 | Access | `RATE_LIMIT_RPM` | 60 | `access_control.py`（env 可覆寫） |
 | Monitoring | `METRICS_ENABLED` | false（`true` 或 `1` 時才註冊 `GET /metrics`，不分大小寫） | `config.py`（env 可覆寫；只有 docker-compose 的 web 設為 true，Terraform 不設定） |
+
+Compose 從環境帶入 `OPENROUTER_MODEL`。Cloud Run web 和 sync 則由 Terraform 的 `openrouter_model` 設定同一個環境變數。release workflow 透過 `TF_VAR_openrouter_model` 傳入 GitHub Actions 儲存庫變數 `OPENROUTER_MODEL`，留空時由應用程式決定預設值。
 
 ## Evaluation
 
