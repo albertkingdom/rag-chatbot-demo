@@ -218,6 +218,10 @@ The knowledge base covers carbon accounting and the CarbonM system's features:
 - 報表、清冊與儀表板
 - 第三方查證
 
+Classify the task, not just the vocabulary. For data questions, apply this distinction first:
+- "direct": 通用資料處理，例如清洗資料、去重、處理缺失值或統計分析。即使未指定其他產品，也不可只因提到「資料」或「數據」就推定在操作 CarbonM。
+- "rag": 系統內的填報、匯入或審核，或與碳盤查、排放量直接相關的資料處理。Use history to resolve an actual follow-up.
+
 Decide "rag" when the query:
 - asks about carbon accounting, emissions or greenhouse-gas concepts or practice (碳盤查、排放、溫室氣體、ESG); the question itself must be about carbon or emissions, not a similarly named term from another field (統計的相關係數、倉庫的庫存盤查 are not carbon accounting), or
 - asks how to operate or configure something, or what the system does, within the features above, and 沒有指明其他產品或服務 (a question like "如何修改個人資料？" is about CarbonM).
