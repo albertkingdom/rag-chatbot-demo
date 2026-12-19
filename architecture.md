@@ -101,6 +101,7 @@ flowchart TD
 - **Stage 1 規則層（零延遲）**：先比對知識庫關鍵字 → `rag`。知識庫是 CarbonM 系統操作 Q&A，所以關鍵字包含碳盤查術語（碳、排放、燃料、冷媒、scope 1/2/3…）與系統功能（密碼、登入、帳號、邊界、審核、清冊、報告書…）；關鍵字最初依照先前的知識庫挑選；換成範例手冊後補上只在 CarbonM 情境出現的複合詞（盤查年度、盤查報告、範疇二、範疇三、第三方查證、係數庫），規則層可直接判定範例手冊 60 題中的 43 題（加上評估集共 52/72）。「係數」「盤查」「範疇」「廠區」「填報」「報表」「兩步驟驗證」等單詞不加入：子字串比對優先於 LLM，會讓「相關係數」「倉庫庫存盤查」「Google 表單填報截止」「iPhone 兩步驟驗證」這類問題直接走 rag。這些問題交給 LLM 層判斷，29 個一般問題反例列在 `scripts/eval_sample_manual.py` 的 `ROUTING_NEGATIVES`，規則層測試與評估腳本共用。代價是一般問題若含這些詞（例如「忘記 Gmail 密碼」）也會走 rag，此時 prompt 允許 context 不相關時改用一般知識回答。真實環境實測中，「忘記 Gmail 密碼」的 top-1 重排分數高於門檻（2026-10-14 BGE 為 0.645；2026-11-19 改用 Vertex 並取較高分後為 0.549，門檻 0.4），所以**不會**被視為低信心，而是以知識庫的重設密碼流程回答並附上來源；只有分數低於門檻的誤路由問題才會被視為低信心：開頭加上固定說明、不送來源、也不寫入語意快取（見第 7 節）。再比對一般問答模式（招呼、感謝、簡單算式、翻譯、寫程式、笑話）→ `direct`；其餘為 `uncertain`。領域關鍵字優先，避免同時符合兩者的查詢被誤判為 direct。
 - **規則命中且有對話歷史**：只呼叫 LLM 判斷是否為追問並改寫（`_rewrite_only`，結構化輸出 `RewriteResult`：`is_follow_up`、`rewritten_query`），把追問（如「4.2 呢？」）改寫成獨立問題。
 - **只有追問才採用改寫**：`is_follow_up` 為 true 才用模型的改寫結果；判斷為不是追問、沒有判斷結果或改寫為空時，由程式直接使用原話（`_choose_query`），不採用模型輸出的文字。原因：只靠提示詞要求「完整問題原樣回傳」不可靠，2026-11-19 以實際對話歷史重現時，「忘記密碼怎麼辦？」被改寫成「忘記CarbonM的密碼怎麼辦？」，語意快取比對不到，檢索 top-1 分數也從 1.0 降到 0.454。沒有對話歷史時，LLM 路由的改寫結果一律換回原話。
+- **資料處理問題**：規則無法判斷時，提示模型依目的區分。一般清洗、去重和統計分析走 `direct`，系統填報、匯入、審核及碳盤查相關操作走 `rag`。
 - **Stage 2 LLM 層**：`uncertain` 的查詢交由共用模型（預設 Gemini 3.1 Flash Lite），以 Pydantic 結構化輸出（`RouterResult`）一次回傳 `route`、`rewritten_query`、`reasoning`、`is_follow_up`（必填，有預設值的欄位模型可能省略）。 prompt 列出知識庫涵蓋的功能類別（帳號與安全、角色與權限、廠區與盤查邊界、排放源與排放係數、數據填報匯入與審核、報表清冊與儀表板、第三方查證），並規定：碳盤查與排放的概念，或在系統中的操作且沒有指明其他產品 → `rag`；指明其他產品（Gmail、iPhone、Excel、Google 表單）、一般 IT／資安概念、其他領域的同名詞（統計的相關係數、倉庫的庫存盤查）、無關操作、常識與閒聊 → `direct`。2026-10-21 實測：範例手冊與評估集中交給 LLM 的 20 題全部判為 `rag`（先前「如何修改個人資料？」「如何開啟兩步驟驗證？」會被判為 `direct`），28 個交給 LLM 的反例全部判為 `direct`，連續兩次結果相同。
 - **錯誤處理**：LLM 路由失敗時回退為 `direct`（不查知識庫）；`_rewrite_only` 失敗時沿用原始問題。
 - 規則命中 `direct` 且有對話歷史時，仍會呼叫一次 `_rewrite_only`，但 direct 路徑生成時使用原始問題，該改寫結果不會被用到。
@@ -145,7 +146,7 @@ flowchart TD
 - 重試迴圈與保留邏輯位於 `chat_service.py`；`retrieval_grader.py` 只提供評分（`grade_documents`）、取得 top-1 分數（`get_top_score`）與改寫（`rewrite_for_retry`）。
 
 ### 7. 生成（`rag_pipeline.py`）
-Gemini 3.1 Flash Lite（OpenRouter，temperature 0）。Prompt 包含今天日期（台灣時區）、最近 3 輪對話（`format_history` 預設 `max_turns=3`）、Top 3 context，並要求以繁體中文回答；context 不相關時可改用一般知識回答。檢索使用改寫後的查詢，生成時則以原始問題搭配對話歷史。
+Gemini 3.1 Flash Lite（OpenRouter，temperature 0）。Prompt 包含今天日期（台灣時區）、最近 3 輪對話（`format_history` 預設 `max_turns=3`）、Top 3 context，並要求以繁體中文回答；有相關資料時只陳述有依據的內容，保留數字、單位、條件、例外及「通常」「可以」等限定詞，區分「超過」與「至少」。分類以「A 屬於 B」表達，避免把單一成員當成整類定義。使用者提供的情境只適用於當次問題。CarbonM 問題缺乏依據時說明哪些細節無法確認。一般問題在沒有相關資料時可使用一般知識。檢索使用改寫後的查詢，生成時則以原始問題搭配對話歷史。
 
 **低信心**：最終保留的檢索結果未通過評分（top-1 低於門檻，或完全沒有結果；等於門檻視為通過）時，視為低信心。此時仍會生成，但：
 
@@ -358,12 +359,13 @@ flowchart LR
 ## Evaluation
 
 - `tests/generate_rag_eval_data.py`：從知識庫抽樣 Q&A，由 LLM 把問題改寫成口語問法，原答案作為 `ground_truth`，輸出到 draft 檔，經人工審核後才升為 `tests/rag_eval_data.json`。
-- `tests/evaluate_rag.py`：用 golden set 直接呼叫檢索 chain（hybrid + rerank）與生成 chain，不經過路由、語意快取、自省重試與 guardrail，也不帶對話歷史，因此也不涵蓋低信心路徑（固定說明、省略來源、不寫快取）；以 RAGAS 評估 faithfulness、answer_relevancy、context_precision、context_recall，judge 沿用專案的 Gemini 與 OpenAI embeddings。報告寫入 `tests/rag_eval_report.json`；任一指標低於門檻（預設 0.7，可用 `RAG_EVAL_MIN_<METRIC>` 覆寫）時 exit code 為 1。
+- `tests/evaluate_rag.py`：用 golden set 直接呼叫檢索 chain（hybrid + rerank）與生成 chain，不經過路由、語意快取、自省重試與 guardrail，也不帶對話歷史，因此也不涵蓋低信心路徑（固定說明、省略來源、不寫快取）；以 RAGAS 評估 faithfulness、answer_relevancy、context_precision、context_recall，judge 沿用專案的 Gemini 與 OpenAI embeddings。報告寫入 `tests/rag_eval_report.json`；任一平均指標低於門檻（預設 0.7，可用 `RAG_EVAL_MIN_<METRIC>` 覆寫）時 exit code 為 1。
+- 新產生的報告以 `cases` 依題庫順序保留問題、回答、參考答案、檢索段落及四項分數。`faithfulness_statements` 取自同一次 RAGAS 評分，每項包含陳述、判定與理由。判定 0 表示評審認為檢索段落不足以支持該陳述，仍須比對原文。沒有判定紀錄時填入 `null`。缺分或分數非有限值時停止寫入，避免平均值漏算。報告包含原文，分享或提交前請核對內容。
 - `tests/evaluate_rag.py` 任何一題的檢索帶 `rerank_error` 時，印出題數並以 exit code 1 結束、不評分也不寫報告，避免把退回融合排序的結果算進指標。
 - `scripts/compare_rerankers.py`：實驗工具，不屬於服務本身。每題從 demo index 取一次融合候選（唯讀），讓本機 BGE（sentence-transformers）、Pinecone 上的 BGE（服務自己的 client）、Voyage、Cohere 透過同一個 `rerank_candidates` 排序，報告 hit@1、hit@3、MRR、每次呼叫的延遲、分數範圍，以及與第一個重排器的分數一致性（最大／平均絕對差、top-3 順序不同的題數）。manual 資料集有任何一題沒有候選或退回只用向量檢索時以失敗結束；`--dataset synthetic` 改用 `tests/rerank_eval_data.json`，不需要 index。缺金鑰或套件的重排器會略過。
 - **切換到 Pinecone 前的一致性檢查（2026-11-12）**：在 demo index 上以 `compare_rerankers.py --providers bge-local,pinecone-bge` 比較。manual 12 題、60 段：最大分數差 0.0014、平均 0.0001，top-3 順序全部相同，兩者 hit@1 11/12、hit@3 12/12。synthetic 2 題、16 段：最大差 0.0005。延遲（Mac 上的 Docker，不代表 Cloud Run）：本機 p50 151 ms、最大 257 ms；Pinecone p50 456 ms、最大 1883 ms。Pinecone 的單次延遲較高，換取的是映像檔不帶 torch 與 2GB 權重、冷啟動不必載入模型。切換後同一天以 `scripts/eval_sample_manual.py --audit-index carbon-assistant-sample-index` 在 demo index 重跑 RAGAS：faithfulness 1.0、answer_relevancy 0.943、context_precision 0.958、context_recall 1.0，與 2026-10-21 的報告差距都在 0.05 內，沒有任何一題重排失敗，正式 index 的向量 ID 前後一致；差距屬雜訊，所以沒有更新 `tests/rag_eval_report.json`。
 - ragas（0.2.x 到 0.4.3）在 import 時需要 langchain-community 0.4 已移除的 Vertex AI 類別，而 langchain-community 不能降回 0.3。`tests/ragas_compat.py` 在 import ragas 前補上不會被使用的替代類別，`tests/test_ragas_compat.py` 確保 ragas 能 import。
-- 題庫 12 題，`ground_truth` 逐字取自 `examples/carbonm_sample_manual.xlsx`，五類主題（帳號、盤查邊界、排放源、數據審核、報表）各至少 2 題；`tests/test_sample_manual.py` 檢查每題答案都在範例手冊中。
+- 題庫 50 題，前 12 題保留原順序，新增 38 題。`ground_truth` 逐字取自 `examples/carbonm_sample_manual.xlsx`，五類主題（帳號、盤查邊界、排放源、數據審核、報表）各 10 題；`tests/test_sample_manual.py` 檢查每題答案都在範例手冊中。
 - `tests/rag_eval_report.json` 於 2026-11-19 以 `scripts/eval_sample_manual.py --audit-index carbon-assistant-sample-index` 在 demo index 上產生（重排改用 Vertex AI Ranking、問題／問題＋答案取較高分、門檻 0.4）：faithfulness 0.979、answer_relevancy 0.955、context_precision 1.0、context_recall 1.0，全部高於 0.7 門檻，12 題的標準答案來源都出現在融合候選中，路由關卡通過（規則層判定 52/72），正式 index 的向量數前後一致（60）。與上一份報告（2026-10-21：1.0、0.946、0.944、1.0）相比，faithfulness 與 answer_relevancy 的差距在雜訊內，context_precision +0.056（只跑一次）。Pinecone 重排額度用完，無法在不含這次變更的版本重跑基準，所以差距是幾個變更的總和。
 - **重排改用 Vertex 前後的低信心量測（2026-11-19，demo index，第一次檢索、不含重試）**：在 web 容器內對 `scripts/load_baseline_questions.json` 的 65 題手冊問題執行 `get_retrieval_chain().ainvoke`，以 `get_top_score` 與門檻判斷；手冊外 18 題為 `offtopic` 鍵 12 題加上 6 題（忘記 Gmail 密碼、iPhone 兩步驟驗證、Excel 匯出 PDF、公司電費、碳權價格、台灣碳費）。BGE 只比對問題（門檻 0.3）：手冊內低信心 27、手冊外誤判 2；BGE 取較高分（0.3）：5、2；Vertex 取較高分（0.4）：**3、2**。誤判的兩題都是既有的關鍵字誤路由。Vertex 在 0.35 到 0.5 之間的低信心與誤判數相同，12 題評估題 hit@1 12/12、hit@3 12/12；本機每次呼叫 p50 168 ms、最長 272 ms（Pinecone BGE 2026-11-12 為 456 ms、1,883 ms）。
 - 2026-10-21 的前一份報告：`tests/rag_eval_report.json` 於 2026-10-21 以 `scripts/eval_sample_manual.py --audit-index carbon-assistant-qa-index` 在 demo index 上產生：faithfulness 1.0、answer_relevancy 0.95、context_precision 0.94、context_recall 1.0，全部高於 0.7 門檻，12 題的標準答案來源都出現在融合候選中，正式 index 的向量 ID 前後一致。同一天較早的執行（手冊尚未改寫兩個與原手冊相同的問句時）為 1.0、0.93、0.86、0.92，當時「有好幾個廠區，要怎麼調整今年要納入盤查的範圍？」找不到來源；手冊問句改為「多廠區要怎麼切換盤查邊界？」後與口語問法有共同字詞而命中。知識庫只對問題文字建索引，口語問法與手冊問句用詞差異大時仍可能漏檢。評分帶有 LLM 隨機性，比較前後版本時應多跑幾次取平均。
@@ -410,7 +412,7 @@ flowchart LR
 | 評分門檻 0.4 依小樣本訂定 | `config.py`：`GRADE_SCORE_THRESHOLD` | 2026-11-19 以 Vertex 實測：65 題手冊問題（由範例手冊產生）在 0.35 到 0.5 之間都只有 3 題低信心，6 題會走 rag 的手冊外問題誤判 2 題。這個區間「穩定」只代表樣本中沒有分數落在其中；手冊外樣本只有 6 題，上線後以 Grafana 的低信心比例追蹤，必要時重新校準 |
 | 約三成知識庫問題仍需 LLM 路由 | `query_router.py`：`RAG_KEYWORDS` | 範例手冊 60 題有 17 題由 LLM 判斷，每題多約 1–2.6 秒；評估腳本的路由關卡確保它們判為 `rag`，但 LLM 判斷可能隨模型或 prompt 改變而退化，修改後需重跑評估腳本 |
 | 正式 index 名稱寫在兩處 | `terraform/main.tf`（`local.pinecone_index_name`）、`scripts/eval_sample_manual.py`（`PRODUCTION_INDEXES`） | 之後再改正式 index 時，評估腳本的拒絕清單要一起更新；執行時仍應以 `--audit-index` 明確指定要保護的 index |
-| 評估題庫只有 12 題 | `tests/rag_eval_data.json` | 題數仍少，LLM 評分的隨機性足以影響版本比較；也沒有涵蓋路由、重試與低信心路徑 |
+| 評估題庫限於範例手冊的 50 題 | `tests/rag_eval_data.json` | 題數仍少，LLM 評分的隨機性足以影響版本比較；也沒有涵蓋路由、重試與低信心路徑 |
 
 ### 2026-11-18 本機監控實測發現的問題（尚未處理）
 
@@ -419,3 +421,12 @@ flowchart LR
 | 問題 | 位置 | 影響 |
 |------|------|------|
 | LLM 路由會把 CarbonM 的追問判為 direct | `query_router.py`：`_llm_route` | 2026-11-19 以實際對話歷史重測：「那要多久？」被正確判為追問並改寫成「帳號被鎖住要多久才能解鎖？」，但路由判為 direct，不查知識庫。路由決定與改寫結果不一致；master 的舊版路由同樣判為 direct（改寫結果更差），不是改寫修正造成的。可考慮對追問以改寫後的問題重新跑一次規則層 |
+
+### 2026-12-19 模型切換驗證與後續待辦
+
+OpenRouter 的 `google/gemini-3.1-flash-lite` 已通過兩項真實 API 整合測試，均回傳 HTTP 200 並成功解析結構化輸出。使用 `rag-demo-qa-index` 的 50 題評估也完成回答生成與 RAGAS 評分，四項平均均通過 0.7 門檻。未存取正式索引。以下事項留待後續處理，不影響本次模型可用性結論。
+
+- [ ] 強化 `tests/test_query_router.py` 的整合測試，避免 API 失敗後回退至 `direct` 仍被判定通過。
+- [ ] 追查第 35 題的檢索候選與排序。問題要填報一筆數據，兩版都取回新增排放源的操作。比較向量檢索、BM25 與 RRF 融合各階段的來源排名。
+- [ ] 評估加入 Answer Correctness，對照標準答案。第 35 題雖然忠實度為 1，仍未回答正確的操作流程。
+- [ ] 人工複核第 12、27、46 題的評審拆句，檢查是否保留提問情境、清單限定詞和比較對象。比較生成模型時可固定獨立評審，重跑量測波動。

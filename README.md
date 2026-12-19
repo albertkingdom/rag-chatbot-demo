@@ -19,7 +19,7 @@
 - **Typed NDJSON 串流**：分開傳送狀態、回答、來源與耗時。
 - **背景知識庫同步**：上傳 PDF / XLSX / CSV，由背景任務增量同步向量庫與 BM25 索引，介面可查詢工作狀態。
 - **範例知識庫**：附自製的虛構操作手冊，可直接上傳建立知識庫；同步與 RAGAS 評估使用獨立的 demo index。
-- **可觀測性與評估**：LangSmith 追蹤各階段、MongoDB 保存對話紀錄、RAGAS 離線評估（faithfulness 0.98、answer relevancy 0.96、context precision 1.0、context recall 1.0；題庫 12 題，僅供參考）。
+- **可觀測性與評估**：LangSmith 追蹤各階段、MongoDB 保存對話紀錄、RAGAS 離線評估涵蓋 50 題，支援逐題檢視回答、檢索段落與忠實度判定（歷史基準 faithfulness 0.98、answer relevancy 0.96、context precision 1.0、context recall 1.0；歷史題庫 12 題，僅供參考）。
 - **本機 SLO 監控**：Prometheus＋Grafana 量測可用性、首段回答與完整回應延遲、低信心比例與重排降級率，可用性 burn rate 告警以 promtool 測試（只在本機 docker-compose，設計見 [docs/sli-slo.md](docs/sli-slo.md)）。
 - **手機優先 React 介面**：登入、串流聊天、來源展開、文件上傳與深色模式。
 
