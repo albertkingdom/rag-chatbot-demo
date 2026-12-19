@@ -14,8 +14,10 @@ Thresholds can be overridden per metric via env vars, e.g.
 """
 import asyncio
 import json
+import math
 import os
 import sys
+from statistics import fmean
 
 from tabulate import tabulate
 
@@ -110,7 +112,7 @@ def _build_judge_llm():
     )
 
 
-def score_with_ragas(samples: list[dict]) -> dict:
+def score_with_ragas(samples: list[dict]):
     """Score collected samples with RAGAS, reusing the project's LLM/embeddings."""
     from tests import ragas_compat  # noqa: F401  (must run before importing ragas)
     from ragas import evaluate, EvaluationDataset, SingleTurnSample
@@ -136,30 +138,60 @@ def score_with_ragas(samples: list[dict]) -> dict:
         ]
     )
 
-    result = evaluate(
+    return evaluate(
         dataset=dataset,
         metrics=[faithfulness, answer_relevancy, context_precision, context_recall],
         llm=LangchainLLMWrapper(_build_judge_llm()),
         embeddings=LangchainEmbeddingsWrapper(get_embeddings()),
     )
 
-    # Aggregate per-metric means from the per-sample results.
-    df = result.to_pandas()
-    metrics = {}
-    for name in METRIC_NAMES:
-        if name in df.columns:
-            metrics[name] = round(float(df[name].mean()), 4)
-    return metrics
+
+def faithfulness_statements(trace: dict) -> list[dict] | None:
+    """Keep only the NLI verdicts, not the statement generator or raw prompts."""
+    for prompt in trace.get("faithfulness", {}).values():
+        output = prompt.get("output")
+        if hasattr(output, "model_dump"):
+            output = output.model_dump()
+        if not isinstance(output, dict):
+            continue
+        statements = output.get("statements")
+        if statements and all(
+            isinstance(item, dict) and {"statement", "verdict", "reason"} <= item.keys()
+            for item in statements
+        ):
+            return [{key: item[key] for key in ("statement", "verdict", "reason")} for item in statements]
+    return None
 
 
-def build_report(metrics: dict, thresholds: dict, num_cases: int) -> dict:
-    """Assemble the machine-readable report and pass/fail gate."""
-    passed = all(metrics.get(name, 0.0) >= thresholds[name] for name in metrics)
+def build_report(samples: list[dict], result, thresholds: dict) -> dict:
+    """RAGAS returns scores and traces in dataset order, even for repeated questions."""
+    if len(result.scores) != len(samples):
+        raise ValueError("RAGAS score count differs from the sample count")
+    traces = result.traces if len(result.traces) == len(samples) else [{}] * len(samples)
+    cases = []
+    for i, (sample, scores, trace) in enumerate(zip(samples, result.scores, traces), 1):
+        row = {}
+        for name in METRIC_NAMES:
+            value = scores.get(name)
+            if value is None or not math.isfinite(value):
+                raise ValueError(f"case {i} has no finite score for {name}")
+            row[name] = float(value)
+        cases.append({
+            **sample,
+            "metrics": row,
+            "faithfulness_statements": faithfulness_statements(trace),
+        })
+
+    metrics = {
+        name: round(fmean(case["metrics"][name] for case in cases), 4)
+        for name in METRIC_NAMES
+    }
     return {
         "metrics": metrics,
-        "thresholds": {name: thresholds[name] for name in metrics},
-        "passed": passed,
-        "num_cases": num_cases,
+        "thresholds": thresholds,
+        "passed": all(metrics[name] >= thresholds[name] for name in metrics),
+        "num_cases": len(cases),
+        "cases": cases,
     }
 
 
@@ -205,11 +237,14 @@ def main() -> int:
 
     # Step 4: score with RAGAS.
     print("[evaluate] Scoring with RAGAS...")
-    metrics = score_with_ragas(samples)
+    result = score_with_ragas(samples)
 
     # Step 5: report + threshold gate.
-    thresholds = load_thresholds()
-    report = build_report(metrics, thresholds, num_cases=len(samples))
+    try:
+        report = build_report(samples, result, load_thresholds())
+    except ValueError as exc:
+        print(f"[evaluate] ERROR: {exc}")
+        return 1
     with open(REPORT_PATH, "w", encoding="utf-8") as f:
         json.dump(report, f, ensure_ascii=False, indent=2)
     print_summary(report)
