@@ -223,6 +223,10 @@ resource "google_cloud_run_v2_service" "web" {
         value = local.pinecone_index_name
       }
       env {
+        name  = "OPENROUTER_MODEL"
+        value = var.openrouter_model
+      }
+      env {
         name  = "LANGCHAIN_TRACING_V2"
         value = "true"
       }
@@ -326,6 +330,10 @@ resource "google_cloud_run_v2_job" "sync" {
         env {
           name  = "PINECONE_INDEX_NAME"
           value = local.pinecone_index_name
+        }
+        env {
+          name  = "OPENROUTER_MODEL"
+          value = var.openrouter_model
         }
         env {
           name  = "LANGCHAIN_TRACING_V2"
