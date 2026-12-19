@@ -31,7 +31,7 @@ flowchart LR
     Web --> Redis[(Redis<br/>快取 · 對話 · 佇列)]
     Web --> Mongo[(MongoDB<br/>對話紀錄)]
     Web --> Pinecone[(Pinecone)]
-    Web --> LLM[Gemini 2.5 Flash<br/>via OpenRouter]
+    Web --> LLM[Gemini 3.1 Flash Lite<br/>via OpenRouter]
     Web --> Rerank[Vertex AI Ranking]
     Web --> Emb[OpenAI Embeddings]
     Web --> Job[RQ worker / Cloud Run Job]
@@ -56,6 +56,7 @@ flowchart LR
    PINECONE_API_KEY="your_pinecone_api_key_here"
    GCP_PROJECT_ID="your_gcp_project_id"            # 重排用 Vertex AI Ranking 的專案
    OPENROUTER_API_KEY="your_openrouter_api_key_here"
+   OPENROUTER_MODEL=google/gemini-3.1-flash-lite
 
    APP_API_KEY="a_long_random_string_you_choose"   # 共用登入金鑰，用於 /login 及 X-API-Key
    AUTH_ENABLED=true                               # 本機開發/測試可設為 false
