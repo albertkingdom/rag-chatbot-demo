@@ -70,6 +70,22 @@
 3. 以 preview 驗收這個新 revision，再把流量切過去。不要長期停在舊 revision：舊 revision 的快取沒有命名空間，Job 同步後清不到。
 4. 完成前不上傳手冊。
 
+## v1.4.0（2026-12-19）
+
+- 從當時的 `master` 建立 `release/v1.4.0`，commit 為 [`821b6651007b6c26c54eddcb6f8e9f5377d28ab3`](https://github.com/albertkingdom/rag-chatbot-demo/commit/821b6651007b6c26c54eddcb6f8e9f5377d28ab3)。[部署工作流程](https://github.com/albertkingdom/rag-chatbot-demo/actions/runs/50505628212) 成功。
+- Cloud Run 使用的 Linux amd64 映像摘要為 `sha256:c9e4d4c6ef9a48146b763c43179d995fc3017a6128611c61945a119904a174bf`，已與 Artifact Registry 的對應平台映像核對。
+- [#43](https://github.com/albertkingdom/rag-chatbot-demo/pull/43) 將共用模型改為 `google/gemini-3.1-flash-lite`，可用 `OPENROUTER_MODEL` 覆寫。依部署映像與環境設定確認，本次使用程式預設值。此版也調整路由和生成提示，將離線評估題庫擴充至 50 題並新增逐題報告。
+
+### 發布與驗收
+
+- Terraform plan 顯示新增 0、更新 2、刪除 0。web Service 與 sync Job 更新映像並加入 `OPENROUTER_MODEL`，未改動流量或正式索引設定。
+- 預覽時，舊版 `carbon-assistant-web-00024-27v` 仍承接 100% 正式流量。以 `v140` 標籤驗收新版後，將 100% 流量切至 `carbon-assistant-web-00025-4zq`。正式網址驗收通過後移除標籤，再次確認流量和健康狀態。
+- 預覽與正式網址的 `/health`、`/`、`/login`、`/admin` 和帶雜湊檔名的 JS 均回 200。未登入時，受保護的 API 和不存在的 API 路徑均回 401 JSON。驗收期間未見新版 ERROR 日誌。
+- 兩次聊天 API 請求均回 HTTP 200，串流正常結束，且 `responseSource=direct`、`cacheHit=false`。預覽測試 `37 + 58` 得到 `95`（3,423 ms），正式站測試 `46 + 27` 得到 `73`（932 ms）。
+- 未查詢或同步正式索引，未驗證正式站 RAG 檢索與文件上傳。sync Job 執行次數在部署前後均為 5 次。
+
+**回復注意事項**　v1.3.0 的 `carbon-assistant-web-00024-27v` 固定使用已停止供應的 Gemini 2.5 Flash，無法透過 `OPENROUTER_MODEL` 切換。回復前須先確認映像及模型可用，僅檢查 `/health` 無法驗證聊天功能。
+
 ## v1.3.0（2026-11-20）
 
 - 分支／commit：`release/v1.3.0`，`01205fc090765dd87482946b2d912d84997d9e3c`；[deploy run](https://github.com/albertkingdom/rag-chatbot-demo/actions/runs/44750402192) 成功。
